@@ -9,11 +9,13 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  View,
+  View, Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../constants/colors';
 import { getCloudLocationById } from '../../services/locationService';
+import { getLocationById, getCloudLocationId, updateLocalLocationNote, deleteLocalLocation } from '../../services/databaseService';
+import { listLocationMedia } from '../../services/cloudMediaService';
 import type { SavedLocation } from '../../types/location';
 import {
   updateCloudLocationNote,
@@ -27,19 +29,27 @@ export default function ActivityDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [editedNote, setEditedNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [mediaItems, setMediaItems] = useState<{id:string;media_type:string;file_name:string;signedUrl:string;caption:string|null}[]>([]);
+  const [cloudId, setCloudId] = useState<number | null>(null);
   useEffect(() => {
     if (!id) {
       setLoading(false);
       return;
     }
 
-    getCloudLocationById(Number(id))
-      .then((data) => {
+    (async () => {
+      try {
+        const local = await getLocationById(Number(id));
+        const linkedCloudId = await getCloudLocationId(Number(id));
+        const targetId = linkedCloudId ?? Number(id);
+        setCloudId(linkedCloudId);
+        const data = linkedCloudId ? await getCloudLocationById(linkedCloudId) : (local ?? await getCloudLocationById(Number(id)));
         setLocation(data);
         setEditedNote(data.note ?? '');
-      })
-      .catch(() => setLocation(null))
-      .finally(() => setLoading(false));
+        if (linkedCloudId) setMediaItems(await listLocationMedia(targetId));
+      } catch { setLocation(null); }
+      finally { setLoading(false); }
+    })();
   }, [id]);
   const saveNote = async () => {
     if (!location) return;
@@ -47,7 +57,8 @@ export default function ActivityDetailScreen() {
     setSaving(true);
 
     try {
-      await updateCloudLocationNote(location.id, editedNote);
+      if (cloudId !== null) await updateCloudLocationNote(cloudId, editedNote);
+      await updateLocalLocationNote(Number(id), editedNote);
 
       setLocation({
         ...location,
@@ -82,7 +93,8 @@ export default function ActivityDetailScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await deleteCloudLocation(location.id);
+              if (cloudId !== null) await deleteCloudLocation(cloudId);
+              await deleteLocalLocation(Number(id));
 
               Alert.alert(
                 'Berhasil',
@@ -169,6 +181,12 @@ export default function ActivityDetailScreen() {
               {saving ? 'Menyimpan...' : 'Simpan perubahan'}
             </Text>
           </Pressable>
+          <Text style={styles.label}>DOKUMENTASI KENANGAN</Text>
+          {mediaItems.length ? mediaItems.map(item => <Pressable key={item.id} style={styles.mediaItem} onPress={() => Linking.openURL(item.signedUrl)}>
+            {item.media_type === 'image' ? <Image source={{ uri: item.signedUrl }} style={styles.mediaThumb}/> : <View style={styles.videoThumb}><Ionicons name="play-circle" size={26} color={colors.primary}/></View>}
+            <View style={{flex:1}}><Text style={styles.mediaName} numberOfLines={2}>{item.file_name}</Text><Text style={styles.mediaHint}>{item.media_type === 'video' ? 'Video kenangan' : 'Foto perjalanan'} · Ketuk untuk membuka</Text></View>
+            <Ionicons name="open-outline" size={17} color={colors.primary}/>
+          </Pressable>) : <Text style={styles.mediaEmpty}>Belum ada foto atau video yang dilampirkan pada jejak ini.</Text>}
           <Pressable
             style={styles.deleteButton}
             onPress={deleteLocation}
@@ -270,6 +288,12 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginTop: 8,
   },
+  mediaItem: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 13, backgroundColor: '#F0F1E9', marginTop: 8 },
+  mediaThumb: { width: 48, height: 48, borderRadius: 9, backgroundColor: colors.border },
+  videoThumb: { width: 48, height: 48, borderRadius: 9, backgroundColor: '#DCE7DD', alignItems: 'center', justifyContent: 'center' },
+  mediaName: { fontSize: 10, fontWeight: '800', color: colors.text },
+  mediaHint: { fontSize: 8, color: colors.textSecondary, marginTop: 4 },
+  mediaEmpty: { fontSize: 10, color: colors.textSecondary, marginTop: 8 },
   deleteButton: {
     backgroundColor: '#C0392B',
     borderRadius: 15,

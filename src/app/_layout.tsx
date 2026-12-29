@@ -24,7 +24,7 @@ function NotificationRouter() {
         route?: unknown;
         journeyId?: unknown;
       };
-      const allowedRoutes = ['/timeline', '/record', '/stats', '/profile'] as const;
+      const allowedRoutes = ['/timeline', '/record', '/stats', '/profile', '/map'] as const;
       const route = typeof data.route === 'string' && allowedRoutes.includes(data.route as (typeof allowedRoutes)[number])
         ? data.route
         : '/timeline';
@@ -71,8 +71,9 @@ function RouteGuard() {
     if (isLoading) return;
 
     const inAuthGroup = segments[0] === 'login';
+    const inPublicShare = String(segments[0] ?? '') === 'share';
 
-    if (!user && !inAuthGroup) {
+    if (!user && !inAuthGroup && !inPublicShare) {
       router.replace('/login');
     } else if (user && inAuthGroup) {
       router.replace('/');
@@ -103,6 +104,8 @@ function RouteGuard() {
         }}
       >
         <Stack.Screen name="index" />
+        <Stack.Screen name="map" />
+        <Stack.Screen name="share/[token]" />
         <Stack.Screen name="login" />
         <Stack.Screen name="tracking" />
         <Stack.Screen name="record" />
