@@ -1,0 +1,83 @@
+{
+  "expo": {
+    "name": "JEJAKKU",
+    "slug": "jejakku",
+    "version": "1.2.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "jejakku",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "icon": "./assets/images/icon.png",
+      "bundleIdentifier": "com.sadidffairuz.jejakku"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#F4EFE4",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
+      "package": "com.sadidffairuz.jejakku",
+      "versionCode": 3
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4EFE4",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 150
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Jejakku menggunakan lokasi untuk mencatat tempat yang kamu kunjungi dan merekam perjalanan saat aplikasi digunakan."
+        }
+      ],
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Jejakku menggunakan kamera untuk mengambil foto tempat yang kamu kunjungi."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Jejakku membutuhkan akses foto untuk melampirkan kenangan perjalanan.",
+          "savePhotosPermission": "Jejakku dapat menyimpan foto perjalanan ke galeri.",
+          "granularPermissions": [
+            "photo"
+          ]
+        }
+      ],
+      "expo-notifications"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "fe8e1e5a-2d93-4770-870c-d1b4601b061d"
+      }
+    },
+    "splash": {
+      "image": "./assets/images/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F4EFE4"
+    }
+  }
+}

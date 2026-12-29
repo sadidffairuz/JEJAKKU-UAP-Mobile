@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native build and signing files
+.kotlin/
+*.orig.*
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+google-services.json
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+.env*.local
+
+# Debug and temporary files
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# TypeScript
+*.tsbuildinfo
+
+# OS and editor
+.DS_Store
+.vscode/
+
+# Generated native folders
+/ios
+/android
+
+# Internal working files and backups
+AGENTS.md
+backup-logo/
+04009554aa4aebc474d9962dc01edb5b11076module*.pdf
+09eb6c5b69d915fc13a94d76fb221f8d11044module*.pdf
+411d479f1667086aa596791aa43fddbd11079module.pdf
+7d8895307a682c3a24727b7add1b510710953module.pdf
+8556d1de20911c445d9a170281e4dfc110972module*.pdf
+889ee43e472d83160b8c70d240fb4ded11077module*.pdf
+modul 6 mobile.pdf
+modul6.txt
+uap.txt

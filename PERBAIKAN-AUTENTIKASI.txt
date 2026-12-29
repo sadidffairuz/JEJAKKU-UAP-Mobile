@@ -1,0 +1,22 @@
+PERBAIKAN AUTENTIKASI JEJAKKU MODUL 5
+
+Yang diperbaiki:
+- Email login/registrasi otomatis di-trim dan diubah menjadi huruf kecil.
+- Pesan error Supabase dibuat lebih jelas dalam Bahasa Indonesia.
+- Password tidak diubah atau di-trim.
+
+PENTING:
+- File .env sengaja tidak disertakan agar konfigurasi pribadi di HP tidak tertimpa.
+- Error "Invalid login credentials" berasal dari Supabase ketika email/password tidak cocok atau akun belum terdaftar pada proyek Supabase yang dituju.
+- Kode tidak dapat membuat password lama menjadi benar atau memindahkan akun antar proyek Supabase.
+- Gunakan URL dan anon/publishable key dari proyek Supabase Jejakku yang sama dengan database sebelumnya.
+- Jika akun memang belum terdaftar, gunakan tab "Daftar" pada aplikasi. Jika akun sudah ada, gunakan email dan password akun tersebut.
+
+CARA MEMAKAI DI HP:
+1. Ekstrak ZIP ini.
+2. Salin folder/file hasil ekstrak ke proyek Jejakku yang sedang dipakai, atau gunakan sebagai folder proyek baru.
+3. Pertahankan file .env milikmu di folder root proyek (sejajar dengan package.json).
+4. Di Termux, masuk ke folder proyek lalu jalankan:
+   npx expo start -c
+
+Jangan pernah membagikan isi anon key/service role key ke chat atau publik.

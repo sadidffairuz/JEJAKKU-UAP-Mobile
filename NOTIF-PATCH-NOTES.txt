@@ -1,0 +1,11 @@
+JEJAKKU - PATCH TERBATAS NOTIFIKASI
+
+Perubahan pada src/services/notificationService.ts:
+- prepareNotificationChannel() tidak memanggil setNotificationChannelAsync di Android Expo Go (executionEnvironment === storeClient).
+- Menambahkan channelId yang cocok pada notifikasi lokal dan pengingat terjadwal.
+
+CATATAN PENTING:
+- Ini bukan bukti seluruh aplikasi sudah siap atau remote push sudah berfungsi.
+- ZIP sumber ini masih berisi dependency Expo SDK 57. Cocokkan dengan versi proyek yang benar-benar akan dipakai sebelum menjalankan npm install.
+- Untuk custom Android notification channel dan pengujian remote push, gunakan development/preview build yang sesuai, bukan mengandalkan Expo Go.
+- Setelah ekstrak di PC: npm install, npx expo-doctor, lalu npx expo start --clear (untuk Expo Go/local development).
