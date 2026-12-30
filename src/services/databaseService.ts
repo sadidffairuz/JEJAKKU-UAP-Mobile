@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { supabase } from './auth/supabaseClient';
 import type {
   CaptureSource,
   Journey,
@@ -7,12 +8,17 @@ import type {
   TrackPoint,
 } from '../types/location';
 
+let openedFor = '';
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
-  if (!databasePromise) {
+  // Satu file database per akun, supaya jejak tidak bocor ke akun lain.
+  const { data } = await supabase.auth.getSession();
+  const owner = data.session?.user.id ?? 'guest';
+  if (!databasePromise || openedFor !== owner) {
+    openedFor = owner;
     databasePromise = (async () => {
-      const db = await SQLite.openDatabaseAsync('jejakku.db');
+      const db = await SQLite.openDatabaseAsync(`jejakku_${owner}.db`);
       await db.execAsync(`
         PRAGMA journal_mode = WAL;
         CREATE TABLE IF NOT EXISTS journeys (
@@ -34,6 +40,7 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
           note TEXT,
           source TEXT NOT NULL,
           journey_id INTEGER,
+          cloud_id INTEGER,
           FOREIGN KEY (journey_id) REFERENCES journeys(id)
         );
         CREATE TABLE IF NOT EXISTS track_points (
@@ -51,6 +58,10 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
           created_at TEXT NOT NULL
         );
       `);
+      const locationColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(locations)');
+      if (!locationColumns.some((column) => column.name === 'cloud_id')) {
+        await db.execAsync('ALTER TABLE locations ADD COLUMN cloud_id INTEGER');
+      }
       return db;
     })();
   }
@@ -124,12 +135,33 @@ export async function saveLocation(
   return result.lastInsertRowId;
 }
 
+export async function updateLocalLocationNote(id: number, note: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('UPDATE locations SET note = ? WHERE id = ?', note.trim() || null, id);
+}
+
+export async function deleteLocalLocation(id: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM locations WHERE id = ?', id);
+}
+
+export async function setCloudLocationId(localId: number, cloudId: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('UPDATE locations SET cloud_id = ? WHERE id = ?', cloudId, localId);
+}
+
+export async function getCloudLocationId(localId: number): Promise<number | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ cloud_id: number | null }>('SELECT cloud_id FROM locations WHERE id = ?', localId);
+  return row?.cloud_id ?? null;
+}
+
 export async function saveTrackPoint(
   journeyId: number,
   point: { latitude: number; longitude: number; accuracy?: number | null },
-): Promise<void> {
+): Promise<number> {
   const db = await getDatabase();
-  await db.runAsync(
+  const result = await db.runAsync(
     'INSERT INTO track_points (journey_id, latitude, longitude, accuracy, recorded_at) VALUES (?, ?, ?, ?, ?)',
     journeyId,
     point.latitude,
@@ -137,6 +169,7 @@ export async function saveTrackPoint(
     point.accuracy ?? null,
     new Date().toISOString(),
   );
+  return result.lastInsertRowId;
 }
 
 export async function listLocations(limit = 100): Promise<SavedLocation[]> {
@@ -258,6 +291,7 @@ export async function enqueueLocationSync(payload: {
   place: PlaceInfo;
   note: string;
   source: CaptureSource;
+  localId?: number;
 }): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
@@ -286,4 +320,10 @@ export async function countPendingLocationSync(): Promise<number> {
     'SELECT COUNT(*) AS total FROM pending_sync',
   );
   return row?.total ?? 0;
+}
+
+export async function getLocalIdByCloudId(cloudId: number): Promise<number | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ id: number }>('SELECT id FROM locations WHERE cloud_id = ?', cloudId);
+  return row?.id ?? null;
 }

@@ -1,3 +1,5 @@
+import * as Notifications from 'expo-notifications';
+import { requestNotificationPermission } from '../services/notificationService';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LocationSubscription } from 'expo-location';
 import type { Coordinates } from '../types/location';
@@ -11,6 +13,7 @@ import {
 import { watchCoordinates } from '../services/gpsService';
 import { reverseGeocode } from '../services/nominatimService';
 import { distanceInMeters } from '../services/trackingService';
+import { ensureCloudJourney, finishCloudJourney, syncCloudTrackPoint } from '../services/cloudJourneyService';
 
 const MIN_TRACK_POINT_METERS = 20;
 const MIN_GEOCODE_METERS = 250;
@@ -29,6 +32,8 @@ export function useJourneyTracking() {
   const lastGeocodedPoint = useRef<Coordinates | null>(null);
   const lastGeocodedAt = useRef(0);
   const busy = useRef(false);
+  const [route, setRoute] = useState<Coordinates[]>([]);
+  const [startedAt, setStartedAt] = useState(0);
 
   useEffect(() => {
     getActiveJourney()
@@ -42,7 +47,10 @@ export function useJourneyTracking() {
     return () => {
       subscription.current?.remove();
       const activeId = journeyIdRef.current;
-      if (activeId != null) finishJourney(activeId).catch(() => undefined);
+      if (activeId != null) {
+        finishJourney(activeId).catch(() => undefined);
+        finishCloudJourney(activeId, new Date().toISOString()).catch(() => undefined);
+      }
       journeyIdRef.current = null;
     };
   }, []);
@@ -50,14 +58,31 @@ export function useJourneyTracking() {
   const start = useCallback(async () => {
     if (isTracking) return;
     const previousJourney = await getActiveJourney();
-    if (previousJourney) await finishJourney(previousJourney.id);
+    if (previousJourney) {
+      await finishJourney(previousJourney.id);
+      finishCloudJourney(previousJourney.id, new Date().toISOString()).catch((error) =>
+        console.warn('[JEJAKKU] Previous journey cloud finish:', error),
+      );
+    }
+    const startedAt = new Date().toISOString();
     const id = await createJourney();
+    // Cloud sync is best-effort: GPS tracking must continue when offline.
+    ensureCloudJourney(id, startedAt).catch((error) =>
+      console.warn('[JEJAKKU] Journey cloud sync:', error),
+    );
     journeyIdRef.current = id;
     setJourneyId(id);
     lastPoint.current = null;
     lastGeocodedPoint.current = null;
     lastGeocodedAt.current = 0;
     setIsTracking(true);
+    setRoute([]);
+    setStartedAt(Date.now());
+    requestNotificationPermission().then((ok) => ok ? Notifications.scheduleNotificationAsync({
+      identifier: 'tracking',
+      content: { title: 'JEJAKKU sedang merekam', body: 'Ketuk untuk membuka, lalu akhiri perjalanan.', sticky: true, autoDismiss: false, data: { route: '/tracking' } },
+      trigger: null,
+    }) : null).catch(() => undefined);
     setMessage(
       'Pelacakan aktif. Biarkan Jejakku tetap terbuka selama perjalanan.',
     );
@@ -74,8 +99,14 @@ export function useJourneyTracking() {
           )
             return;
           lastPoint.current = coordinates;
+          setRoute((r) => [...r, coordinates]);
           try {
-            await saveTrackPoint(id, coordinates);
+            const localPointId = await saveTrackPoint(id, coordinates);
+            syncCloudTrackPoint({
+              localId: localPointId, journeyLocalId: id,
+              latitude: coordinates.latitude, longitude: coordinates.longitude,
+              accuracy: coordinates.accuracy, recordedAt: new Date().toISOString(),
+            }).catch((error) => console.warn('[JEJAKKU] Track point cloud sync:', error));
             const movedEnough =
               !lastGeocodedPoint.current ||
               distanceInMeters(lastGeocodedPoint.current, coordinates) >=
@@ -125,12 +156,18 @@ export function useJourneyTracking() {
   const stop = useCallback(async () => {
     subscription.current?.remove();
     subscription.current = null;
-    if (journeyId != null) await finishJourney(journeyId);
+    Notifications.dismissNotificationAsync('tracking').catch(() => undefined);
+    if (journeyId != null) {
+      await finishJourney(journeyId);
+      finishCloudJourney(journeyId, new Date().toISOString()).catch((error) =>
+        console.warn('[JEJAKKU] Journey finish cloud sync:', error),
+      );
+    }
     journeyIdRef.current = null;
     setJourneyId(null);
     setIsTracking(false);
     setMessage('Perjalanan selesai dan tersimpan di riwayat.');
   }, [journeyId]);
 
-  return { isTracking, lastCoordinates, message, start, stop };
+  return { isTracking, lastCoordinates, message, start, stop, route, startedAt };
 }

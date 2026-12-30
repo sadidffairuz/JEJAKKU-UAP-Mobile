@@ -1,174 +1,26 @@
-import { useCallback, useState } from 'react';
-import { useFocusEffect, useRouter } from 'expo-router';
-import {
-  Pressable,
-  SafeAreaView,
-  ScrollView,
-  Text,
-  View,
-  StyleSheet,
-} from 'react-native';
+import { listCloudLocations } from '../services/locationService';
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, Pressable, SafeAreaView, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
 import BottomNav from '../components/BottomNav';
 import { colors } from '../constants/colors';
-import { listLocations, listJourneys } from '../services/databaseService';
+import { listJourneys, listTrackPoints } from '../services/databaseService';
+import { createCloudJourneyShare } from '../services/cloudJourneyService';
 import type { SavedLocation, Journey } from '../types/location';
 
-export default function StatsScreen() {
-  const router = useRouter();
-  const [locations, setLocations] = useState<SavedLocation[]>([]);
-  const [journeys, setJourneys] = useState<Journey[]>([]);
-  useFocusEffect(
-    useCallback(() => {
-      listLocations()
-        .then(setLocations)
-        .catch(() => setLocations([]));
-      listJourneys()
-        .then(setJourneys)
-        .catch(() => setJourneys([]));
-    }, []),
-  );
-  const counts = new Map<string, number>();
-  locations.forEach((item) =>
-    counts.set(item.placeName, (counts.get(item.placeName) ?? 0) + 1),
-  );
-  const places = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  return (
-    <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>RINGKASAN AKTIVITAS</Text>
-        <Text style={styles.title}>Statistik jejak</Text>
-        <Text style={styles.subtitle}>
-          Ringkasan berdasarkan data yang tersimpan di perangkat.
-        </Text>
-        <View style={styles.summary}>
-          <View style={styles.metric}>
-            <Text style={styles.number}>{locations.length}</Text>
-            <Text style={styles.metricLabel}>lokasi tercatat</Text>
-          </View>
-          <View style={styles.metric}>
-            <Text style={styles.number}>{journeys.length}</Text>
-            <Text style={styles.metricLabel}>sesi perjalanan</Text>
-          </View>
-          <View style={styles.metric}>
-            <Text style={styles.number}>{places.length}</Text>
-            <Text style={styles.metricLabel}>tempat berbeda</Text>
-          </View>
-        </View>
-        <Text style={styles.section}>Tempat yang sering dicatat</Text>
-        {places.length === 0 ? (
-          <View style={styles.empty}>
-            <Ionicons
-              name="stats-chart-outline"
-              size={32}
-              color={colors.textLight}
-            />
-            <Text style={styles.emptyText}>
-              Statistik akan muncul setelah kamu menyimpan jejak.
-            </Text>
-          </View>
-        ) : (
-          places.slice(0, 8).map(([place, count], index) => (
-            <View key={place} style={styles.row}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.place}>
-                  {index + 1}. {place}
-                </Text>
-                <View style={styles.barTrack}>
-                  <View
-                    style={[
-                      styles.bar,
-                      { width: `${(count / places[0][1]) * 100}%` },
-                    ]}
-                  />
-                </View>
-              </View>
-              <Text style={styles.count}>{count}x</Text>
-            </View>
-          ))
-        )}
-        <Pressable
-          style={styles.button}
-          onPress={() => router.push('/timeline')}
-        >
-          <Text style={styles.buttonText}>Lihat riwayat lokasi</Text>
-        </Pressable>
-      </ScrollView>
-      <BottomNav />
-    </SafeAreaView>
-  );
+function distanceKm(points: {latitude:number;longitude:number}[]) { let total=0; for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];const rad=(n:number)=>n*Math.PI/180;const dLat=rad(b.latitude-a.latitude),dLon=rad(b.longitude-a.longitude);const h=Math.sin(dLat/2)**2+Math.cos(rad(a.latitude))*Math.cos(rad(b.latitude))*Math.sin(dLon/2)**2;total+=6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}return total; }
+export default function StatsScreen(){
+ const router=useRouter();const[locations,setLocations]=useState<SavedLocation[]>([]);const[journeys,setJourneys]=useState<Journey[]>([]);const[distance,setDistance]=useState(0);const[sharing,setSharing]=useState(false);
+ useFocusEffect(useCallback(()=>{let active=true;(async()=>{try{const [l,j]=await Promise.all([listCloudLocations(0, 1000),listJourneys()]);let km=0;for(const journey of j){const points=await listTrackPoints(journey.id);km+=distanceKm(points);}if(active){setLocations(l);setJourneys(j);setDistance(km);}}catch(e){console.warn('Recap:',e);}})();return()=>{active=false;};},[]));
+ const counts=useMemo(()=>{const m=new Map<string,number>();locations.forEach(x=>m.set(x.placeName,(m.get(x.placeName)||0)+1));return [...m.entries()].sort((a,b)=>b[1]-a[1]);},[locations]);
+ const thisMonth=locations.filter(x=>{const d=new Date(x.visitedAt),n=new Date();return d.getMonth()===n.getMonth()&&d.getFullYear()===n.getFullYear();}).length;
+ const shareRecap=async()=>{if(!journeys.length){await Share.share({message:`JEJAKKU RECAP\n${locations.length} lokasi tersimpan\n${distance.toFixed(2)} km direkam\n${counts.length} tempat berbeda.\nSetiap perjalanan punya cerita. 🌿`});return;}setSharing(true);try{const journey=journeys[0];const routePoints=await listTrackPoints(journey.id);const payload={locations:locations.length,places:counts.length,distanceKm:Number(distance.toFixed(2)),monthLocations:thisMonth,topPlaces:counts.slice(0,5),route:routePoints.map(p=>({latitude:p.latitude,longitude:p.longitude,recordedAt:p.recordedAt}))};const token=await createCloudJourneyShare({localJourneyId:journey.id,startedAt:journey.startedAt,title:'Recap perjalanan JEJAKKU',payload});await Share.share({message:`JEJAKKU · RECAP PERJALANAN 🌿\n${locations.length} lokasi tersimpan · ${distance.toFixed(2)} km · ${counts.length} tempat berbeda.\nBuka jejak: jejakku://share/${token}\nTitik rute tersimpan: ${routePoints.length}\nDibuat dari JEJAKKU.`});}catch(e){Alert.alert('Belum bisa membagikan',e instanceof Error?e.message:'Periksa koneksi dan akun Supabase.');}finally{setSharing(false);}};
+ return <SafeAreaView style={s.screen}><ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}><Text style={s.kicker}>YOUR JOURNEY, IN NUMBERS</Text><Text style={s.title}>Recap perjalanan</Text><Text style={s.sub}>Semua langkah kecil yang sudah kamu simpan, dirangkum jadi cerita.</Text>
+ <View style={s.hero}><View style={s.heroTop}><View><Text style={s.heroKicker}>JEJAKKU RECAP</Text><Text style={s.heroTitle}>Perjalananmu terus bertumbuh.</Text></View><Ionicons name="leaf" size={30} color="#C9D85D"/></View><View style={s.heroGrid}><View style={s.heroMetric}><Text style={s.heroNum}>{locations.length}</Text><Text style={s.heroLabel}>LOKASI</Text></View><View style={s.heroMetric}><Text style={s.heroNum}>{distance.toFixed(1)}</Text><Text style={s.heroLabel}>KM TEREKAM</Text></View><View style={s.heroMetric}><Text style={s.heroNum}>{journeys.length}</Text><Text style={s.heroLabel}>PERJALANAN</Text></View></View></View>
+ <View style={s.monthCard}><View style={s.monthIcon}><Ionicons name="calendar" size={20} color={colors.primary}/></View><View style={{flex:1}}><Text style={s.monthTitle}>Bulan ini</Text><Text style={s.monthSub}>Kamu menyimpan {thisMonth} lokasi baru bulan ini.</Text></View><Text style={s.monthCount}>{thisMonth}</Text></View>
+ <Text style={s.section}>Tempat yang paling sering kamu simpan</Text>{counts.length?counts.slice(0,6).map(([name,count],i)=><View style={s.placeRow} key={name}><View style={s.rank}><Text style={s.rankText}>{i+1}</Text></View><View style={{flex:1}}><Text style={s.placeName}>{name}</Text><View style={s.track}><View style={[s.fill,{width:`${count/counts[0][1]*100}%`}]}/></View></View><Text style={s.times}>{count}x</Text></View>):<View style={s.empty}><Ionicons name="footsteps-outline" size={30} color={colors.textLight}/><Text style={s.emptyText}>Recap akan terisi setelah kamu menyimpan lokasi dan merekam perjalanan.</Text></View>}
+ <Pressable style={s.share} disabled={sharing} onPress={shareRecap}><Ionicons name="share-social" size={18} color="#fff"/><Text style={s.shareText}>{sharing?'Menyiapkan kartu...':'Bagikan recap perjalanan'}</Text></Pressable><Pressable style={s.secondary} onPress={()=>router.push('/timeline')}><Text style={s.secondaryText}>Lihat semua kenangan</Text><Ionicons name="arrow-forward" size={16} color={colors.primary}/></Pressable>
+ </ScrollView><BottomNav/></SafeAreaView>;
 }
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 22, paddingBottom: 120 },
-  eyebrow: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-    color: colors.primary,
-  },
-  title: { fontSize: 28, fontWeight: '900', color: colors.text, marginTop: 7 },
-  subtitle: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.textSecondary,
-    marginTop: 7,
-    marginBottom: 20,
-  },
-  summary: {
-    flexDirection: 'row',
-    backgroundColor: colors.primary,
-    borderRadius: 20,
-    padding: 16,
-    justifyContent: 'space-between',
-  },
-  metric: { flex: 1 },
-  number: { fontSize: 27, fontWeight: '900', color: '#fff' },
-  metricLabel: { fontSize: 10, color: '#DDE8DA', marginTop: 3 },
-  section: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: colors.text,
-    marginTop: 25,
-    marginBottom: 13,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 15,
-    backgroundColor: colors.surface,
-    borderRadius: 15,
-    padding: 13,
-    marginBottom: 9,
-  },
-  place: { fontSize: 12, fontWeight: '800', color: colors.text },
-  barTrack: {
-    height: 6,
-    backgroundColor: '#E8EAE3',
-    borderRadius: 5,
-    marginTop: 8,
-    overflow: 'hidden',
-  },
-  bar: { height: 6, backgroundColor: colors.success, borderRadius: 5 },
-  count: { fontSize: 12, fontWeight: '900', color: colors.primary },
-  empty: {
-    backgroundColor: colors.surface,
-    borderRadius: 17,
-    padding: 22,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 10,
-  },
-  button: {
-    backgroundColor: colors.primary,
-    padding: 14,
-    borderRadius: 14,
-    alignItems: 'center',
-    marginTop: 18,
-  },
-  buttonText: { fontSize: 13, color: '#fff', fontWeight: '800' },
-});
+const s=StyleSheet.create({screen:{flex:1,backgroundColor:colors.background},content:{padding:21,paddingBottom:120},kicker:{fontSize:9,fontWeight:'900',letterSpacing:1.5,color:colors.accent},title:{fontSize:28,fontWeight:'900',color:colors.text,marginTop:6},sub:{fontSize:12,lineHeight:18,color:colors.textSecondary,marginTop:6,marginBottom:18},hero:{backgroundColor:colors.primary,borderRadius:23,padding:19},heroTop:{flexDirection:'row',justifyContent:'space-between'},heroKicker:{fontSize:8,letterSpacing:1.5,fontWeight:'900',color:'#C9D85D'},heroTitle:{fontSize:19,fontWeight:'900',color:'#fff',marginTop:8,maxWidth:230,lineHeight:25},heroGrid:{flexDirection:'row',marginTop:22,paddingTop:15,borderTopWidth:1,borderTopColor:'rgba(255,255,255,.16)'},heroMetric:{flex:1},heroNum:{fontSize:25,fontWeight:'900',color:'#fff'},heroLabel:{fontSize:8,letterSpacing:1,color:'#C9D8CF',marginTop:3},monthCard:{flexDirection:'row',alignItems:'center',gap:11,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:17,padding:13,marginTop:12},monthIcon:{width:40,height:40,borderRadius:13,backgroundColor:'#E7EDE2',alignItems:'center',justifyContent:'center'},monthTitle:{fontSize:12,fontWeight:'900',color:colors.text},monthSub:{fontSize:10,color:colors.textSecondary,marginTop:4},monthCount:{fontSize:20,fontWeight:'900',color:colors.primary},section:{fontSize:15,fontWeight:'900',color:colors.text,marginTop:24,marginBottom:12},placeRow:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:colors.surface,borderRadius:14,padding:11,marginBottom:8},rank:{width:27,height:27,borderRadius:9,backgroundColor:'#E7EDE2',alignItems:'center',justifyContent:'center'},rankText:{fontSize:10,fontWeight:'900',color:colors.primary},placeName:{fontSize:11,fontWeight:'800',color:colors.text},track:{height:5,backgroundColor:'#ECEDE6',borderRadius:4,marginTop:7,overflow:'hidden'},fill:{height:5,backgroundColor:colors.accent,borderRadius:4},times:{fontSize:10,fontWeight:'900',color:colors.primary},empty:{alignItems:'center',backgroundColor:colors.surface,padding:22,borderRadius:16},emptyText:{fontSize:11,color:colors.textSecondary,textAlign:'center',lineHeight:17,marginTop:8},share:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:9,backgroundColor:colors.accent,borderRadius:15,padding:15,marginTop:22},shareText:{fontSize:12,fontWeight:'900',color:'#fff'},secondary:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,padding:14,marginTop:5},secondaryText:{fontSize:11,fontWeight:'800',color:colors.primary}});

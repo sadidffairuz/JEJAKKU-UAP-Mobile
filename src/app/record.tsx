@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   SafeAreaView,
@@ -9,19 +9,25 @@ import {
   TextInput,
   Pressable,
   View,
-  ActivityIndicator,
+  ActivityIndicator, Image,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { useLocalSearchParams } from 'expo-router';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../constants/colors';
 import { getCurrentCoordinates } from '../services/gpsService';
 import { reverseGeocode } from '../services/nominatimService';
-import { enqueueLocationSync, saveLocation } from '../services/databaseService';
+import { enqueueLocationSync, saveLocation, setCloudLocationId } from '../services/databaseService';
 import { saveCloudLocation } from '../services/locationService';
+import { uploadLocationMedia } from '../services/cloudMediaService';
 import type { PlaceInfo } from '../types/location';
 
 export default function RecordScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ capturedUri?: string }>();
+  const [media, setMedia] = useState<{ uri: string; name: string; mime: string; type: 'image' | 'video' } | null>(null);
+  useEffect(() => { if (params.capturedUri) setMedia({ uri: params.capturedUri, name: `jejakku-${Date.now()}.jpg`, mime: 'image/jpeg', type: 'image' }); }, [params.capturedUri]);
   const [place, setPlace] = useState<PlaceInfo | null>(null);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
@@ -48,33 +54,49 @@ export default function RecordScreen() {
     }
   };
 
+  const chooseMedia = async () => {
+    const result = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'video/*'], copyToCacheDirectory: true, multiple: false });
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    const mime = asset.mimeType || 'application/octet-stream';
+    setMedia({ uri: asset.uri, name: asset.name, mime, type: mime.startsWith('video/') ? 'video' : 'image' });
+  };
+
   const save = async () => {
     if (!place) return;
 
     setSaving(true);
     let localSaved = false;
+    let localId: number | null = null;
 
     try {
       // Simpan ke SQLite
-      await saveLocation(place, note, 'manual', null);
+      localId = await saveLocation(place, note, 'manual', null);
       localSaved = true;
 
       // Coba kirim ke Supabase. Jika offline/gagal, antrekan disimpan di SQLite.
+      let cloudLocation: Awaited<ReturnType<typeof saveCloudLocation>>;
       try {
-        await saveCloudLocation(place, note, 'manual');
-        Alert.alert(
-          'Jejak tersimpan',
-          'Lokasi berhasil disimpan di perangkat dan disinkronkan ke Supabase.',
-          [{ text: 'OK', onPress: () => router.replace('/timeline') }],
-        );
+        cloudLocation = await saveCloudLocation(place, note, 'manual');
+        if (localId !== null) {
+          try { await setCloudLocationId(localId, cloudLocation.id); }
+          catch (mappingError) { console.warn('Cloud location ID mapping:', mappingError); }
+        }
       } catch {
-        await enqueueLocationSync({ place, note, source: 'manual' });
-        Alert.alert(
-          'Tersimpan offline',
-          'Jejak aman tersimpan di perangkat. Jejakku akan mencoba mengirimkannya ke Supabase saat koneksi kembali tersedia.',
-          [{ text: 'OK', onPress: () => router.replace('/timeline') }],
-        );
+        await enqueueLocationSync({ place, note, source: 'manual', localId: localId ?? undefined });
+        Alert.alert('Tersimpan offline', 'Lokasi aman tersimpan di perangkat dan akan disinkronkan saat koneksi kembali tersedia. Lampiran media perlu diunggah saat online.', [{ text: 'OK', onPress: () => router.replace('/timeline') }]);
+        return;
       }
+      if (media) {
+        try {
+          await uploadLocationMedia({ locationId: cloudLocation.id, uri: media.uri, fileName: media.name, mimeType: media.mime, mediaType: media.type, caption: note });
+        } catch (uploadError) {
+          const detail = uploadError instanceof Error ? uploadError.message : 'unggahan gagal';
+          Alert.alert('Lokasi tersimpan', `Lokasi sudah tersimpan di Supabase, tetapi media belum terunggah: ${detail}`, [{ text: 'OK', onPress: () => router.replace('/timeline') }]);
+          return;
+        }
+      }
+      Alert.alert('Jejak tersimpan', media ? 'Lokasi dan dokumentasi berhasil disimpan ke Supabase.' : 'Lokasi berhasil disimpan di perangkat dan disinkronkan ke Supabase.', [{ text: 'OK', onPress: () => router.replace('/timeline') }]);
     } catch (e) {
       const message =
         e instanceof Error ? e.message : 'Terjadi kesalahan database.';
@@ -150,6 +172,15 @@ export default function RecordScreen() {
               )}
             </View>
           )}
+        </View>
+
+        <Text style={styles.label}>Dokumentasi perjalanan</Text>
+        <View style={styles.mediaCard}>
+          <View style={styles.mediaActions}>
+            <Pressable style={styles.mediaButton} onPress={() => router.push('/camera')}><Ionicons name="camera" size={19} color={colors.primary}/><Text style={styles.mediaButtonText}>Ambil foto</Text></Pressable>
+            <Pressable style={styles.mediaButton} onPress={chooseMedia}><Ionicons name="images" size={19} color={colors.primary}/><Text style={styles.mediaButtonText}>Pilih media</Text></Pressable>
+          </View>
+          {media ? <View style={styles.mediaPreview}>{media.type === 'image' ? <Image source={{ uri: media.uri }} style={styles.previewImage}/> : <View style={[styles.previewImage, styles.videoPreview]}><Ionicons name="videocam" size={22} color={colors.primary}/></View>}<View style={{flex:1}}><Text style={styles.mediaName} numberOfLines={2}>{media.name}</Text><Text style={styles.muted}>{media.type === 'video' ? 'Video' : 'Foto'} siap dilampirkan</Text></View><Pressable onPress={() => setMedia(null)}><Ionicons name="close-circle" size={22} color={colors.danger}/></Pressable></View> : <Text style={styles.muted}>Tambahkan foto atau video sebagai bukti sekaligus kenangan perjalanan.</Text>}
         </View>
 
         <Text style={styles.label}>Catatan pribadi (opsional)</Text>
@@ -265,6 +296,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: 10,
   },
+  mediaCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 18, padding: 14 },
+  mediaActions: { flexDirection: 'row', gap: 9, marginBottom: 10 },
+  mediaButton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: '#E7EDE2', padding: 12, borderRadius: 12 },
+  mediaButtonText: { fontSize: 11, fontWeight: '800', color: colors.primary },
+  mediaPreview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
+  previewImage: { width: 54, height: 54, borderRadius: 10, backgroundColor: colors.border },
+  videoPreview: { alignItems: 'center', justifyContent: 'center' },
+  mediaName: { fontSize: 11, fontWeight: '800', color: colors.text },
   label: {
     fontSize: 13,
     fontWeight: '800',

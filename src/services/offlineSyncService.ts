@@ -1,4 +1,4 @@
-import { listPendingLocationSync, removePendingLocationSync } from './databaseService';
+import { listPendingLocationSync, removePendingLocationSync, setCloudLocationId } from './databaseService';
 import { saveCloudLocation } from './locationService';
 import type { CaptureSource, PlaceInfo } from '../types/location';
 
@@ -12,8 +12,10 @@ export async function syncPendingLocations(): Promise<{ synced: number; remainin
         place: PlaceInfo;
         note: string;
         source: CaptureSource;
+        localId?: number;
       };
-      await saveCloudLocation(payload.place, payload.note, payload.source);
+      const cloudLocation = await saveCloudLocation(payload.place, payload.note, payload.source);
+      if (payload.localId !== undefined) await setCloudLocationId(payload.localId, cloudLocation.id);
       await removePendingLocationSync(item.id);
       synced += 1;
     } catch {

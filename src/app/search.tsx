@@ -1,284 +1,79 @@
-import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  SafeAreaView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-
-import ActivityCard from '../components/ActivityCard';
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
 import BottomNav from '../components/BottomNav';
-import EmptyState from '../components/EmptyState';
-import { activities } from '../data/activities';
 import { colors } from '../constants/colors';
+import { listCloudLocations } from '../services/locationService';
+import type { SavedLocation } from '../types/location';
+
+const filters = ['Terbaru', 'A-Z', 'Ada catatan'];
 
 export default function SearchScreen() {
   const router = useRouter();
-  const [search, setsearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('Semua');
+  const [items, setItems] = useState<SavedLocation[]>([]);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState(filters[0]);
+  const [status, setStatus] = useState('loading');
 
-  const categories = useMemo(() => {
-    const list = Array.from(new Set(activities.map((item) => item.category)));
-    return ['Semua', ...list];
-  }, []);
+  useFocusEffect(useCallback(() => {
+    listCloudLocations(0, 100)
+      .then((data) => { setItems(data); setStatus('ok'); })
+      .catch(() => setStatus('error'));
+  }, []));
 
-  const filteredActivities = useMemo(() => {
-    const trimmed = search.trim().toLowerCase();
-
-    return activities.filter((item) => {
-      const matchCategory =
-        selectedCategory === 'Semua' || item.category === selectedCategory;
-
-      const matchQuery =
-        trimmed === '' ||
-        item.place.toLowerCase().includes(trimmed) ||
-        item.category.toLowerCase().includes(trimmed) ||
-        (item.note && item.note.toLowerCase().includes(trimmed));
-
-      return matchCategory && matchQuery;
-    });
-  }, [search, selectedCategory]);
+  const keyword = query.trim().toLowerCase();
+  const results = items.filter((item) =>
+    `${item.placeName} ${item.displayName} ${item.note ?? ''}`.toLowerCase().includes(keyword)
+    && (filter !== 'Ada catatan' || Boolean(item.note)));
+  if (filter === 'A-Z') results.sort((a, b) => a.placeName.localeCompare(b.placeName));
 
   return (
     <SafeAreaView style={styles.screen}>
-      <View style={styles.header} role="banner">
-        <View style={styles.topBar}>
-          <Pressable
-            role="button"
-            accessibilityLabel="Kembali"
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.backButton,
-              pressed && { opacity: 0.7 },
-            ]}
-          >
-            <Ionicons name="arrow-back" size={20} color={colors.text} />
-          </Pressable>
-
-          <View style={styles.headerTexts}>
-            <Text style={styles.title} role="heading" aria-level={1}>
-              Jelajah & Cari
-            </Text>
-            <Text style={styles.subtitle} role="note">
-              Temukan jejak tempat dan catatan perjalanan
-            </Text>
-          </View>
+      <View style={styles.header}>
+        <Text style={styles.title}>Cari Jejak</Text>
+        <TextInput value={query} onChangeText={setQuery} placeholder="Nama tempat, alamat, atau catatan" style={styles.input} />
+        <View style={styles.row}>
+          {filters.map((name) => (
+            <Pressable key={name} onPress={() => setFilter(name)} style={[styles.chip, filter === name && styles.active]}>
+              <Text style={{ color: filter === name ? '#fff' : colors.primary, fontWeight: '700' }}>{name}</Text>
+            </Pressable>
+          ))}
         </View>
-
-        <View style={styles.searchBar} role="searchbox">
-          <Ionicons
-            name="search"
-            size={19}
-            color={colors.primary}
-            style={styles.searchIcon}
-          />
-          <TextInput
-            value={search}
-            onChangeText={setsearch}
-            placeholder="Cari tempat, catatan, atau kategori..."
-            placeholderTextColor={colors.textLight}
-            style={styles.input}
-            returnKeyType="search"
-            autoCapitalize="none"
-          />
-          {search.length > 0 && (
-            <Pressable
-              role="button"
-              accessibilityLabel="Hapus pencarian"
-              onPress={() => setsearch('')}
-              style={styles.clearButton}
-            >
-              <Ionicons
-                name="close-circle"
-                size={18}
-                color={colors.textLight}
-              />
+        <Text style={{ color: colors.primary, marginTop: 10 }}>{results.length} jejak ditemukan</Text>
+      </View>
+      {status === 'loading' ? <ActivityIndicator color={colors.primary} style={{ flex: 1 }} /> : (
+        <FlatList
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 20 }}
+          data={results}
+          keyExtractor={(item) => String(item.id)}
+          ListEmptyComponent={<Text style={styles.empty}>{status === 'error' ? 'Gagal memuat. Cek internet dan login.' : 'Belum ada jejak yang cocok.'}</Text>}
+          renderItem={({ item }) => (
+            <Pressable style={styles.card} onPress={() => router.push({ pathname: '/activity/[id]', params: { id: String(item.id), source: 'cloud' } })}>
+              <Ionicons name="location" size={22} color={colors.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.name}>{item.placeName}</Text>
+                <Text numberOfLines={1}>{item.note || item.displayName}</Text>
+              </View>
             </Pressable>
           )}
-        </View>
-
-        <View
-          style={styles.categoriesRow}
-          role="tablist"
-          aria-label="Kategori tempat"
-        >
-          <FlatList
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            data={categories}
-            keyExtractor={(item) => item}
-            contentContainerStyle={styles.categoriesList}
-            renderItem={({ item }) => {
-              const active = item === selectedCategory;
-              return (
-                <Pressable
-                  role="tab"
-                  accessibilityLabel={`Filter ${item}`}
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setSelectedCategory(item)}
-                  style={[
-                    styles.categoryChip,
-                    active && styles.categoryChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.categoryText,
-                      active && styles.categoryTextActive,
-                    ]}
-                  >
-                    {item}
-                  </Text>
-                </Pressable>
-              );
-            }}
-          />
-        </View>
-      </View>
-
-      <FlatList
-        data={filteredActivities}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        ListHeaderComponent={
-          <View style={styles.resultHeader} role="status">
-            <Text style={styles.resultCount}>
-              {filteredActivities.length} jejak ditemukan
-            </Text>
-          </View>
-        }
-        renderItem={({ item }) => (
-          <ActivityCard
-            activity={item}
-            onPress={() => router.push(`/activity/${item.id}`)}
-          />
-        )}
-        ListEmptyComponent={
-          <EmptyState
-            title="Tidak Ditemukan"
-            message={`Tidak ada jejak yang cocok dengan kata kunci "${search}".`}
-          />
-        }
-      />
-
+        />
+      )}
       <BottomNav />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 8,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-    gap: 12,
-  },
-  backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTexts: {
-    flex: 1,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    shadowColor: '#26332E',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  searchIcon: {
-    marginRight: 10,
-  },
-  input: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.text,
-    padding: 0,
-  },
-  clearButton: {
-    padding: 2,
-    marginLeft: 6,
-  },
-  categoriesRow: {
-    marginTop: 14,
-    marginBottom: 4,
-  },
-  categoriesList: {
-    gap: 8,
-  },
-  categoryChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  categoryChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  categoryText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  categoryTextActive: {
-    color: colors.white,
-    fontWeight: '700',
-  },
-  listContent: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 110,
-  },
-  resultHeader: {
-    marginBottom: 12,
-    marginTop: 4,
-  },
-  resultCount: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
+  screen: { flex: 1, backgroundColor: '#F4EFE4' },
+  header: { padding: 20, paddingTop: 48 },
+  title: { fontSize: 28, fontWeight: '900', color: colors.primary },
+  input: { backgroundColor: '#fff', borderRadius: 14, padding: 14, marginTop: 12 },
+  row: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  chip: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: colors.primary },
+  active: { backgroundColor: colors.primary },
+  card: { flexDirection: 'row', gap: 12, backgroundColor: '#fff', padding: 16, borderRadius: 16, marginBottom: 10 },
+  name: { fontWeight: '800', color: colors.primary, fontSize: 16 },
+  empty: { textAlign: 'center', marginTop: 32 },
 });

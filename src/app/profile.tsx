@@ -1,3 +1,4 @@
+import { listCloudLocations } from '../services/locationService';
 import React, { useCallback, useState } from 'react';
 import {
   Pressable,
@@ -12,7 +13,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import BottomNav from '../components/BottomNav';
 import { colors } from '../constants/colors';
 import { useAuth } from '../hooks/useAuth';
-import { listLocations } from '../services/databaseService';
 import { SavedLocation } from '../types/location';
 import { dialogService } from '../services/dialogService';
 
@@ -23,7 +23,7 @@ export default function ProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      listLocations()
+      listCloudLocations(0, 1000)
         .then(setLocations)
         .catch(() => setLocations([]));
     }, []),

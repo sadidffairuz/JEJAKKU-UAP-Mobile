@@ -20,17 +20,15 @@ export default function CameraScreen() {
     try {
       const photo = await cameraRef.current.takePictureAsync({ quality: 0.85 });
       if (!photo?.uri) throw new Error('Foto tidak berhasil dibuat.');
-      if (!mediaPermission?.granted) {
+      let canSaveToGallery = Boolean(mediaPermission?.granted);
+      if (!canSaveToGallery) {
         const result = await requestMediaPermission();
-        if (!result.granted) {
-          Alert.alert('Foto diambil', 'Izin galeri ditolak. Foto tersedia sementara dan belum disimpan ke galeri.');
-          return;
-        }
+        canSaveToGallery = result.granted;
       }
-      await MediaLibrary.createAssetAsync(photo.uri);
-      Alert.alert('Berhasil', 'Foto perjalanan disimpan ke galeri perangkat.', [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
+      if (canSaveToGallery) {
+        try { await MediaLibrary.createAssetAsync(photo.uri); } catch { /* foto tetap bisa dilampirkan ke jejak */ }
+      }
+      router.dismissTo({ pathname: '/record', params: { capturedUri: photo.uri } });
     } catch (error) {
       Alert.alert('Kamera', error instanceof Error ? error.message : 'Gagal mengambil foto.');
     } finally {

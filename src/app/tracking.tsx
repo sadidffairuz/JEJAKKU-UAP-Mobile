@@ -11,13 +11,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { colors } from '../constants/colors';
-import { useJourneyTracking } from '../hooks/useJourneyTracking';
+import { useTracking } from '../hooks/TrackingContext';
+import RouteCard from '../components/RouteCard';
 import { getActiveJourney } from '../services/databaseService';
 
 export default function TrackingScreen() {
   const router = useRouter();
-  const { isTracking, lastCoordinates, message, start, stop } =
-    useJourneyTracking();
+  const { isTracking, lastCoordinates, message, start, stop, route, startedAt } =
+    useTracking();
   const [existingSession, setExistingSession] = useState(false);
   useEffect(() => {
     getActiveJourney()
@@ -91,6 +92,7 @@ export default function TrackingScreen() {
             </Pressable>
           )}
         </View>
+        {route.length > 0 && <RouteCard route={route} startedAt={startedAt} />}
         {existingSession && !isTracking && (
           <View style={styles.warning}>
             <Text style={styles.warningText}>

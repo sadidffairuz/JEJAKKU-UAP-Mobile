@@ -79,7 +79,7 @@ export default function TimelineScreen() {
         }
         renderItem={({ item }) => (
           <Pressable
-            onPress={() => router.push(`/activity/${item.id}`)}
+            onPress={() => router.push({ pathname: '/activity/[id]', params: { id: String(item.id), source: 'cloud' } })}
             style={styles.card}
           >
             <View style={styles.icon}>
